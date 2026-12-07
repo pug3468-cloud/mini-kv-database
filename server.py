@@ -1,4 +1,5 @@
 import socket
+import os
 
 index={}
 cmd_list=["get", "set"]
@@ -45,6 +46,25 @@ def reset_data():
 	f.close()
 
 
+def compact():
+	#open "data.log" move necessary line into  "data.new" from scratch ("data.new" offset=0)
+	#after that, replace "data.log" with "data.vew" this ensure that the new "data.log" is cleaned
+	#also we can use "data.new" for the next time compaction
+	f_old=open("data.log", "r")
+	f_new=open("data.new", "w")
+	for key in index:
+		f_old.seek(index[key])
+		line=f_old.readline()
+		index[key]=f_new.tell()
+		f_new.write(line)
+	f_new.close()
+	f_old.close() 
+	
+def show_index():
+	msg=""
+	for key in index:
+		msg=msg+key+" : "+str(index[key])+"\n"
+	return msg
 
 s=socket.socket()
 s.bind(("127.0.0.1", 9000))
@@ -76,6 +96,20 @@ while True:
 			line=line.decode()
 			line=line.strip()
 			
+			if line.lower()=="index":
+				conn.sendall(b"index:\n{\n")
+				conn.sendall(show_index().encode())
+				conn.sendall(b"}\n")
+				continue
+			if line.lower()=="comp":
+				compact()
+				os.replace("data.new", "data.log")
+				conn.sendall(b"index:\n{\n")
+				conn.sendall(show_index().encode())
+				conn.sendall(b"}\n")
+				conn.sendall(b"index offset have been reset\n")
+				continue
+
 			if line.lower()=="p":
 				conn.sendall(b"database:\n{\n")
 				conn.sendall(print_data().encode())
@@ -86,11 +120,13 @@ while True:
 				index={}
 				conn.sendall(b"database and index table have been reset\n")
 				continue
-			if line.lower()=="index":
+			if line.lower()=="key":
+				conn.sendall(b"keys:\n{\n")
 				msg=""
 				for key in index:
 					msg=msg+key+"\n"
 				conn.sendall(msg.encode())
+				conn.sendall(b"}\n")
 				continue
 			p_space=line.find(" ")
 			if p_space==-1:
