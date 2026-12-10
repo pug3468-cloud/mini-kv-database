@@ -31,15 +31,15 @@ def db_get(key):
 	msg="(debug)get "+key+"\n"
 	return msg
 def rebuild_index():
-	return "test rebuild index\n"
+	return "(debug)test rebuild index\n"
 def compact():
-	return "test compact\n"
+	return "(debug)test compact\n"
 def print_data_clean():
-	return "test p\n"
+	return "(debug)test p\n"
 def print_data_raw():
-	return "test pr\n"
+	return "(debug)test pr\n"
 def print_index():
-	return "test index\n"
+	return "(debug)test index\n"
 
 # server start up and internet set up
 
@@ -77,6 +77,10 @@ while True:
 
 		if data=="p":
 			conn.sendall(print_data_clean().encode())
+			continue
+
+		if data=="comp:
+			conn.sendall(compact().encode())
 			continue
 		
 		pos_space=data.find(" ")
