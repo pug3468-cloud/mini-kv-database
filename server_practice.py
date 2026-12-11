@@ -21,25 +21,77 @@
 # declare empty dict index for the functions accessing
 
 index={}
-cmd_list=("get", "set", "p", "index", "pr", "q")
+cmd_list=("get", "set", "p", "index", "pr")
 
 # functions
 def db_set(key, value):
-	msg="(debug)set "+key+" "+value+"\n"
-	return msg
+	f_set=open("data.log", "a")
+	index[key]=f_set.tell()
+	line=key+","+value+"\n"
+	f_set.write(line)
+	f_set.close()
+	return "set success\n"
+
 def db_get(key):
-	msg="(debug)get "+key+"\n"
-	return msg
+	f_get=open("data.log", "r")
+	f_get.seek(index[key])
+	line=f_get.readline()
+	f_get.close()
+	return line[len(key)+1:len(line)-1]
+
 def rebuild_index():
-	return "(debug)test rebuild index\n"
+	f=open("data.log", "a")
+	f.close()
+	f=open("data.log", "r")
+	while True:
+		offset=f.tell()
+		line=f.readline()
+		if line=="":
+			break
+		key=line[0:line.find(",")]
+		index[key]=offset
+	f.close()
 def compact():
-	return "(debug)test compact\n"
+	f_old=open("data.log", "r")
+	f_new=open("data.new", "w")
+	for key in index:
+		f_old.seek(index[key])
+		line=f_old.readline()
+		index[key]=f_new.tell()
+		f_new.write(line)
+	f_new.close()
+	f_old.close() 
 def print_data_clean():
-	return "(debug)test p\n"
+	f=open("data.log", "r")
+	msg=""
+	for key in index:
+		f.seek(index[key])
+		line=f.readline()
+		key=line[:line.find(",")]
+		value=line[line.find(",")+1:line.find("\n")]
+		msg=msg+key+" : "+value+"\n"
+		
+	f.close()
+	return msg
+
 def print_data_raw():
-	return "(debug)test pr\n"
+	f=open("data.log", "r")
+	msg=""
+	while True:
+		line=f.readline()
+		if line=="":
+			break
+		key=line[:line.find(",")]
+		value=line[line.find(",")+1:line.find("\n")]
+		msg=msg+key+' : '+value+"\n"
+	f.close()
+	return msg
 def print_index():
-	return "(debug)test index\n"
+	msg=""
+	for key in index:
+		msg=msg+key+" : "+str(index[key])+"\n"
+	return msg
+
 
 # server start up and internet set up
 
@@ -55,71 +107,110 @@ s.listen()
 while True:
 	print("wait for new accept\n")
 	conn, addr=s.accept()
-	print("\nnew client connencted\n")
 	
+	buffer=""
+	line=""
 	while True:
-		raw_data=conn.recv(1024)
-		raw_data=raw_data.decode()
-		raw_data=raw_data.strip()
-		data=raw_data.lower()
-		if data=="q":
+		try:
+			raw_data=conn.recv(1024)
+		except (ConnectionResetError, ConnectionAbortedError):
 			break
-		if data=="":
-			continue	
-
-		if data=="index":
-			conn.sendall(print_index().encode())
-			continue
+		raw_data=raw_data.decode()
+		if raw_data=="":
+			#go to s.accept
+			break
+		buffer=buffer+raw_data
 		
-		if data=="pr":
-			conn.sendall(print_data_raw().encode())
-			continue
-
-		if data=="p":
-			conn.sendall(print_data_clean().encode())
-			continue
-
-		if data=="comp:
-			conn.sendall(compact().encode())
-			continue
-		
-		pos_space=data.find(" ")
-		if pos_space==-1:
-			if data=="get":
-				msg="command "+'"get" '+'need one parameter for "key"\n'
+		while buffer.find("\n")!=-1:
+			line=buffer[:buffer.find("\n")]
+			
+			buffer=buffer[buffer.find("\n")+1:]
+			line=line.strip()
+			
+			if line.lower()=="":
+				continue
+			if line.lower()=="key":
+				conn.sendall(b"keys:\n{\n")
+				msg=""
+				for key in index:
+					msg=msg+key+"\n"
 				conn.sendall(msg.encode())
+				conn.sendall(b"}\n")
 				continue
-			if data=="set":
-				msg="command "+'"set" '+'need two parameter for "key" and "value"\n'
-				conn.sendall(msg.encode())
+
+			if line.lower()=="index":
+				conn.sendall(b"index:\n{\n")
+				conn.sendall(print_index().encode())
+				conn.sendall(b"}\n")
 				continue
-			msg="invalid command "+'"'+data+'"'+"\n"
-			conn.sendall(msg.encode())
-			continue
-		cmd=data[:pos_space]
 		
-		line=data[pos_space+1:]
-		if cmd in cmd_list:
-			if cmd=="get":
-				key=line
-				conn.sendall(db_get(key).encode())
+			if line.lower()=="pr":
+				conn.sendall(b"raw file:\n{\n")
+				conn.sendall(print_data_raw().encode())
+				conn.sendall(b"}\n")	
 				continue
-			elif cmd=="set":
-				if line.find(" ")==-1:
+
+			if line.lower()=="p":
+				conn.sendall(b"database:\n{\n")
+				conn.sendall(print_data_clean().encode())
+				conn.sendall(b"}\n")	
+				continue
+
+			if line.lower()=="comp":
+				compact()
+				os.replace("data.new", "data.log")
+				conn.sendall(b"index:\n{\n")
+				conn.sendall(print_index().encode())
+				conn.sendall(b"}\n")
+				conn.sendall(b"index offset have been reset\n")
+				continue
+
+		
+			pos_space=line.find(" ")
+			if pos_space==-1:
+				if line.lower()=="get":
+					msg="command "+'"get" '+'need one parameter for "key"\n'
+					conn.sendall(msg.encode())
+					continue
+				if line.lower()=="set":
 					msg="command "+'"set" '+'need two parameter for "key" and "value"\n'
 					conn.sendall(msg.encode())
 					continue
-				key=line[:line.find(" ")]
-				value=line[line.find(" ")+1:]
-				conn.sendall(db_set(key, value).encode())
-				continue
-			else:
-				msg="invalid input "+'"'+raw_data+'"'+"\n"
+				msg="invalid command "+'"'+line+'"'+"\n"
 				conn.sendall(msg.encode())
-		else:
-			msg="no such command "+'"'+cmd+'"'+"\n"
-			conn.sendall(msg.encode())
-			continue
+				continue
+			cmd=line[:pos_space].lower()
+		
+			line=line[pos_space+1:]
+			if cmd in cmd_list:
+				if cmd=="get":
+					key=line
+					if key not in index:
+						error_msg="no such key"+" "+'"'+key+'"'+"\n"
+						conn.sendall(error_msg.encode())
+						continue
+
+					send_key=db_get(key)+"\n"
+					conn.sendall(send_key.encode())
+					continue
+
+				elif cmd=="set":
+					if line.find(" ")==-1:
+						msg="command "+'"set" '+'need two parameter for "key" and "value"\n'
+						conn.sendall(msg.encode())
+						continue
+					key=line[:line.find(" ")]
+					value=line[line.find(" ")+1:]
+					conn.sendall(db_set(key, value).encode())
+					continue
+				else:
+					msg="invalid input "+'"'+line+'"'+"\n"
+					conn.sendall(msg.encode())
+			else:
+				msg="no such command "+'"'+cmd+'"'+"\n"
+				conn.sendall(msg.encode())
+				continue
+
 	print("client done connect end\n")
 	conn.close()	
 
