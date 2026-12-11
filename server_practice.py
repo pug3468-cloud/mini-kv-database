@@ -42,11 +42,14 @@ def db_get(key):
 def rebuild_index():
 	f=open("data.log", "a")
 	f.close()
-	f=open("data.log", "r")
+	f=open("data.log", "r+")
 	while True:
 		offset=f.tell()
 		line=f.readline()
 		if line=="":
+			break
+		if line[-1]!="\n":
+			f.truncate(offset)
 			break
 		key=line[0:line.find(",")]
 		index[key]=offset
