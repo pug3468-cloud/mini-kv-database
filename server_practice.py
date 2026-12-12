@@ -95,6 +95,9 @@ def print_index():
 		msg=msg+key+" : "+str(index[key])+"\n"
 	return msg
 
+def reset_file():
+	f=open("data.log", "w")
+	f.close()
 
 # server start up and internet set up
 
@@ -114,6 +117,7 @@ while True:
 	buffer=""
 	line=""
 	while True:
+		conn.sendall(b"(My DB)>>")
 		try:
 			raw_data=conn.recv(1024)
 		except (ConnectionResetError, ConnectionAbortedError):
@@ -131,6 +135,23 @@ while True:
 			line=line.strip()
 			
 			if line.lower()=="":
+				continue
+
+			if line.lower()=="reset":
+				conn.sendall(b"This command will reset all data in the file\n")
+				conn.sendall(b"are you sure? [Y/N]\n")
+				while True:
+					input=conn.recv(10)
+					if input.decode().strip().lower()=="y":
+						reset_file()
+						index={}
+						conn.sendall(b"file has been reset\n")
+						break
+					elif input.decode().strip().lower()=="n":
+						break
+					else:
+						conn.sendall(b"Pls enter [Y/N] to determaine reset\n")
+						continue
 				continue
 			if line.lower()=="key":
 				conn.sendall(b"keys:\n{\n")
